@@ -4,12 +4,24 @@ import { ROLE } from "../entity/user";
 import { $t } from "../i18n";
 import permission from "../middleware/permission";
 import validator from "../middleware/validator";
-import { operationLogger } from "../service/operation_logger";
+import { getInstanceNameSafely } from "../service/instance_name_service";
+import { getOperationLoggerOperator, operationLogger } from "../service/operation_logger";
 import { getUserUuid } from "../service/passport_service";
 import { isHaveInstanceByUuid } from "../service/permission_service";
 import RemoteRequest from "../service/remote_command";
 import RemoteServiceSubsystem from "../service/remote_service";
 const router = new Router({ prefix: "/protected_schedule" });
+
+function validateTaskName(name: unknown): asserts name is string {
+  if (
+    typeof name !== "string" ||
+    !name ||
+    name.includes("\0") ||
+    FILENAME_BLACKLIST.some((ch) => name.includes(ch))
+  ) {
+    throw new Error($t("TXT_CODE_router.schedule.invalidName"));
+  }
+}
 
 // Routing permission verification middleware
 router.use(async (ctx, next) => {
@@ -62,17 +74,14 @@ router.post(
       const instanceUuid = String(ctx.query.uuid);
       const task = ctx.request.body;
 
-      // Scheduled task name needs file name format check
       const name = String(task.name);
-      FILENAME_BLACKLIST.forEach((ch) => {
-        if (name.includes(ch)) throw new Error($t("TXT_CODE_router.schedule.invalidName"));
-      });
+      validateTaskName(name);
 
       operationLogger.log("instance_task_create", {
-        operator_ip: ctx.ip,
-        operator_name: ctx.session?.["userName"],
+        ...getOperationLoggerOperator(ctx),
         instance_id: instanceUuid,
         daemon_id: daemonId,
+        instance_name: await getInstanceNameSafely(daemonId, instanceUuid),
         task_name: name
       });
 
@@ -103,13 +112,14 @@ router.delete(
     try {
       const daemonId = String(ctx.query.daemonId);
       const instanceUuid = String(ctx.query.uuid);
-      const name = String(ctx.query.task_name);
+      const name = ctx.query.task_name;
+      validateTaskName(name);
 
       operationLogger.log("instance_task_delete", {
-        operator_ip: ctx.ip,
-        operator_name: ctx.session?.["userName"],
+        ...getOperationLoggerOperator(ctx),
         instance_id: instanceUuid,
         daemon_id: daemonId,
+        instance_name: await getInstanceNameSafely(daemonId, instanceUuid),
         task_name: name
       });
 

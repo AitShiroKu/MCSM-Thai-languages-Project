@@ -25,28 +25,44 @@ router.use(async (ctx, next) => {
     return await next();
   }
 
-  const instanceUuid = String(ctx.query.uuid || ctx.request.body?.uuid);
-  const daemonId = String(ctx.query.daemonId || ctx.request.body?.daemonId);
   const userUuid = getUserUuid(ctx);
 
   // Check global file manager setting
   if (systemConfig?.canFileManager === false && getUserPermission(ctx) < 10) {
     ctx.status = 403;
-    ctx.body = new Error($t("TXT_CODE_router.file.off"));
+    ctx.body = $t("TXT_CODE_router.file.off");
     return;
   }
 
-  // Check instance access
-  if (instanceUuid && daemonId) {
-    if (isHaveInstanceByUuid(userUuid, daemonId, instanceUuid)) {
-      await next();
-    } else {
+  // Handlers read `daemonId`/`uuid` from the query string or the request body
+  // depending on the route, so BOTH sources must be validated. Otherwise a
+  // user could put an owned instance in one source and the target instance in
+  // the other to bypass the ownership check.
+  const targets: Array<[string, string]> = [];
+  const queryDaemonId = ctx.query.daemonId ? String(ctx.query.daemonId) : "";
+  const queryInstanceUuid = ctx.query.uuid ? String(ctx.query.uuid) : "";
+  const bodyDaemonId = ctx.request.body?.daemonId ? String(ctx.request.body.daemonId) : "";
+  const bodyInstanceUuid = ctx.request.body?.uuid ? String(ctx.request.body.uuid) : "";
+  if (queryDaemonId || queryInstanceUuid) {
+    targets.push([queryDaemonId, queryInstanceUuid]);
+  }
+  if (bodyDaemonId || bodyInstanceUuid) {
+    targets.push([bodyDaemonId, bodyInstanceUuid]);
+  }
+
+  if (targets.length === 0) {
+    await next();
+    return;
+  }
+
+  for (const [daemonId, instanceUuid] of targets) {
+    if (!isHaveInstanceByUuid(userUuid, daemonId, instanceUuid)) {
       ctx.status = 403;
       ctx.body = $t("TXT_CODE_permission.forbiddenInstance");
+      return;
     }
-  } else {
-    await next();
   }
+  await next();
 });
 
 router.get("/mc_versions", speedLimit(0.5), permission({ level: ROLE.USER }), async (ctx) => {
@@ -72,12 +88,14 @@ router.get(
       const page = Math.max(1, Number(ctx.query.page) || 1);
       const pageSize = Math.min(50, Math.max(1, Number(ctx.query.pageSize) || 50));
       const folder = ctx.query.folder ? String(ctx.query.folder) : undefined;
+      const search = ctx.query.search ? String(ctx.query.search) : undefined;
       const remoteService = RemoteServiceSubsystem.getInstance(daemonId);
       const result = await new RemoteRequest(remoteService).request("instance/mods/list", {
         instanceUuid,
         page,
         pageSize,
-        folder: folder || ""
+        folder: folder || "",
+        search: search || ""
       });
       ctx.body = result;
     } catch (err) {
@@ -176,18 +194,18 @@ router.post(
   }),
   async (ctx) => {
     try {
-      const { daemonId, uuid, url, fileName, projectType, fallbackUrl, extraInfo } =
+      const { daemonId, uuid, url, fileName, projectType, fallbackUrl, extraInfo, oldFileName } =
         ctx.request.body;
 
       // Validate URL to prevent SSRF attacks
-      if (!checkSafeUrl(url)) {
+      if (!(await checkSafeUrl(url))) {
         ctx.status = 400;
         ctx.body = new Error("Invalid or unsafe URL");
         return;
       }
 
       // Validate fallbackUrl if provided
-      if (fallbackUrl && !checkSafeUrl(fallbackUrl)) {
+      if (fallbackUrl && !(await checkSafeUrl(fallbackUrl))) {
         ctx.status = 400;
         ctx.body = new Error("Invalid or unsafe fallback URL");
         return;
@@ -200,6 +218,7 @@ router.post(
         fileName,
         type: projectType,
         fallbackUrl,
+        oldFileName,
         extraInfo
       });
       ctx.body = result;

@@ -6,10 +6,15 @@ import { GLOBAL_INSTANCE_UUID } from "@/config/const";
 import { useAppRouters } from "@/hooks/useAppRouters";
 import { useLayoutCardTools } from "@/hooks/useCardTools";
 import { useOverviewInfo, type ComputedNodeInfo } from "@/hooks/useOverviewInfo";
-import { SocketStatus, useSocketIoClient } from "@/hooks/useSocketIo";
-import { t } from "@/lang/i18n";
-import { connectNode } from "@/services/apis";
+import { getCurrentLang, t } from "@/lang/i18n";
+import {
+  connectNode,
+  getDaemonUpgradeInfo,
+  upgradeDaemon,
+  type IUpgradeInfo
+} from "@/services/apis";
 import { arrayFilter } from "@/tools/array";
+import { pickLocalizedNotes } from "@/tools/localizedNotes";
 import { reportErrorMsg } from "@/tools/validator";
 import { hasVersionUpdate } from "@/tools/version";
 import type { LayoutCard } from "@/types";
@@ -17,18 +22,18 @@ import {
   BlockOutlined,
   CheckCircleOutlined,
   CloudServerOutlined,
+  CloudUploadOutlined,
   CodeOutlined,
   FolderOpenOutlined,
   InfoCircleOutlined,
-  LoadingOutlined,
   ReloadOutlined,
   SettingOutlined
 } from "@ant-design/icons-vue";
-import { message } from "ant-design-vue";
-import { computed, onMounted, ref } from "vue";
+import { message, Modal } from "ant-design-vue";
+import { parse } from "marked";
+import sanitizeHtml from "sanitize-html";
+import { computed, defineProps, h, onMounted, ref, watch, type FunctionalComponent } from "vue";
 import NodeDetailDialog from "./NodeDetailDialog.vue";
-
-const { testFrontendSocket, socketStatus } = useSocketIoClient();
 
 const nodeDetailDialog = ref<InstanceType<typeof NodeDetailDialog>>();
 
@@ -71,7 +76,111 @@ const tryConnectNode = async (uuid: string, showMsg = true) => {
   }
 };
 
+// Self-update the daemon: download the latest package and overlay it. The new
+// build only takes effect after a manual daemon restart (no auto-restart).
+const triggerDaemonUpdate = (uuid: string) => {
+  const prompt = t("TXT_CODE_AUTOUPDATE_DAEMON_CONFIRM");
+  const notes = daemonUpdateAvailable.value ? daemonUpdateNotes.value : undefined;
+  const notesLabel = t("TXT_CODE_AUTOUPDATE_WEB_NOTES");
+  const notesHtml = notes
+    ? sanitizeHtml(parse(notes), {
+        allowedTags: [
+          "h2",
+          "h3",
+          "h4",
+          "p",
+          "ul",
+          "ol",
+          "li",
+          "strong",
+          "em",
+          "code",
+          "pre",
+          "br",
+          "blockquote"
+        ],
+        allowedAttributes: {}
+      })
+    : undefined;
+  Modal.confirm({
+    title: t("TXT_CODE_AUTOUPDATE_DAEMON_BTN"),
+    centered: true,
+    width: notes ? 540 : undefined,
+    icon: notes ? null : undefined,
+    content: notesHtml
+      ? h("div", [
+          h("p", { class: "daemon-update-note-prompt" }, prompt),
+          h("div", { class: "daemon-update-notes" }, [
+            h("div", { class: "daemon-update-notes-label" }, [
+              h("span", notesLabel),
+              h("code", `v${daemonUpgradeInfo.value?.onlineVersion}`)
+            ]),
+            h("div", {
+              role: "region",
+              "aria-label": notesLabel,
+              tabindex: 0,
+              class: "daemon-update-notes-content",
+              innerHTML: notesHtml
+            })
+          ])
+        ])
+      : prompt,
+    okText: t("TXT_CODE_AUTOUPDATE_BTN_OK"),
+    cancelText: t("TXT_CODE_AUTOUPDATE_BTN_CANCEL"),
+    onOk: async () => {
+      try {
+        const { execute } = upgradeDaemon();
+        const res = await execute({ params: { uuid } });
+        if (res.value?.started) {
+          // Update files are applied on disk; ask the operator to restart the
+          // daemon manually for the new version to take effect.
+          Modal.success({
+            content: t("TXT_CODE_AUTOUPDATE_DAEMON_STARTED", { v: res.value?.onlineVersion })
+          });
+        } else {
+          message.info(res.value?.message || t("TXT_CODE_AUTOUPDATE_ALREADY_LATEST"));
+        }
+      } catch (error: any) {
+        reportErrorMsg(error?.message ? error.message : t("TXT_CODE_AUTOUPDATE_DAEMON_FAILED"));
+      }
+    }
+  });
+};
+
 const { toPage } = useAppRouters();
+
+// Upgrade availability of this daemon according to the update manifest
+// (updateSourceUrl). Drives the yellow "Update Daemon" button + its tooltip.
+const daemonUpgradeInfo = ref<IUpgradeInfo>();
+
+const daemonUpdateAvailable = computed(() =>
+  Boolean(remoteNode.value?.available && daemonUpgradeInfo.value?.updateAvailable)
+);
+
+// Release notes of the online version, matched against the current panel
+// language (falls back to English when that locale is missing).
+const daemonUpdateNotes = computed(() =>
+  pickLocalizedNotes(daemonUpgradeInfo.value?.onlineNotes, getCurrentLang())
+);
+
+// Keep the tooltip short so it cannot cover the update button.
+const daemonUpdateTip = computed(() => {
+  if (!daemonUpdateAvailable.value) return undefined;
+  return t("TXT_CODE_AUTOUPDATE_DAEMON_UPDATE_TIP", {
+    v: daemonUpgradeInfo.value?.onlineVersion ?? ""
+  });
+});
+
+const refreshDaemonUpgradeInfo = async () => {
+  const uuid = remoteNode.value?.uuid;
+  if (!uuid || !remoteNode.value?.available) return;
+  try {
+    const { execute } = getDaemonUpgradeInfo();
+    daemonUpgradeInfo.value = (await execute({ params: { uuid } })).value;
+  } catch (error: any) {
+    // silent: keep last known state
+  }
+};
 
 const detailList = (node: ComputedNodeInfo) => [
   {
@@ -84,17 +193,6 @@ const detailList = (node: ComputedNodeInfo) => [
     warn: node.available === false,
     success: node.available === true,
     warnText: t("TXT_CODE_1c2efd38")
-  },
-  {
-    title: t("TXT_CODE_930d2524"),
-    value:
-      socketStatus.value === SocketStatus.Connected
-        ? t("TXT_CODE_e039b9b5")
-        : t("TXT_CODE_23a3bd72"),
-    warn: socketStatus.value === SocketStatus.Error,
-    success: socketStatus.value === SocketStatus.Connected,
-    loading: socketStatus.value === SocketStatus.Connecting,
-    warnText: t("TXT_CODE_6b4a27dd")
   },
   {
     title: t("TXT_CODE_3d602459"),
@@ -119,8 +217,18 @@ const detailList = (node: ComputedNodeInfo) => [
   }
 ];
 
+interface NodeOperation {
+  title: string;
+  icon: FunctionalComponent;
+  // eslint-disable-next-line no-unused-vars -- type param name
+  click: (node: ComputedNodeInfo) => void;
+  condition?: () => boolean;
+  warning?: boolean;
+  tooltip?: string;
+}
+
 const nodeOperations = computed(() =>
-  arrayFilter([
+  arrayFilter<NodeOperation>([
     {
       title: t("TXT_CODE_ae533703"),
       icon: FolderOpenOutlined,
@@ -168,6 +276,18 @@ const nodeOperations = computed(() =>
       condition: () => remoteNode.value!.available
     },
     {
+      title: t("TXT_CODE_AUTOUPDATE_DAEMON_BTN"),
+      icon: CloudUploadOutlined,
+      click: (item: ComputedNodeInfo) => {
+        triggerDaemonUpdate(item.uuid);
+      },
+      condition: () => remoteNode.value!.available,
+      // Yellow icon + version tooltip when the manifest advertises a
+      // newer daemon version.
+      warning: daemonUpdateAvailable.value,
+      tooltip: daemonUpdateTip.value
+    },
+    {
       title: t("TXT_CODE_f8b28901"),
       icon: ReloadOutlined,
       click: async (node: ComputedNodeInfo) => {
@@ -186,8 +306,16 @@ const nodeOperations = computed(() =>
 );
 
 onMounted(() => {
-  testFrontendSocket(remoteNode.value);
+  refreshDaemonUpgradeInfo();
 });
+
+// Overview data is polled every few seconds: once the daemon restarts on a new
+// version (after a self-update) the version below changes, so refresh the
+// upgrade info then and the update icon disappears.
+watch(
+  () => [remoteNode.value?.version, remoteNode.value?.available] as const,
+  () => refreshDaemonUpgradeInfo()
+);
 </script>
 
 <template>
@@ -211,6 +339,8 @@ onMounted(() => {
           <IconBtn
             :icon="operation.icon"
             :title="operation.title"
+            :warning="operation.warning"
+            :tooltip="operation.tooltip"
             @click="remoteNode && operation.click(remoteNode)"
           ></IconBtn>
         </span>
@@ -237,11 +367,6 @@ onMounted(() => {
                   </template>
                   <span class="color-danger"><InfoCircleOutlined /> {{ detail.value }}</span>
                 </a-tooltip>
-                <span v-else-if="detail.loading">
-                  <div class="flex mt-4">
-                    <LoadingOutlined style="font-size: 18px" />
-                  </div>
-                </span>
                 <span v-else-if="detail.success">
                   <span class="color-success"><CheckCircleOutlined /> {{ detail.value }}</span>
                 </span>
@@ -282,5 +407,71 @@ onMounted(() => {
 
 .search-input:hover {
   width: 100%;
+}
+</style>
+
+<style lang="scss">
+.daemon-update-note-prompt {
+  margin: 12px 0 16px;
+}
+.daemon-update-notes {
+  border: 1px solid var(--color-gray-5);
+  border-radius: 8px;
+  background: var(--color-gray-2);
+}
+.daemon-update-notes-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--color-gray-5);
+  font-weight: 600;
+  font-size: 13px;
+}
+.daemon-update-notes-label code {
+  color: var(--color-gray-7);
+  font-weight: 500;
+}
+.daemon-update-notes-content {
+  box-sizing: border-box;
+  max-height: clamp(4.5rem, calc(100dvh - 21rem), 44vh);
+  padding: 12px 14px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  scrollbar-color: var(--color-gray-7) var(--color-gray-3);
+  scrollbar-gutter: stable;
+  font-size: 13px;
+  line-height: 1.55;
+  h2 {
+    color: var(--color-gray-7);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  h3,
+  h4 {
+    font-size: 14px;
+    font-weight: 650;
+    margin: 14px 0 5px;
+  }
+  h2,
+  p,
+  ul,
+  ol {
+    margin: 0 0 8px;
+  }
+  ul,
+  ol {
+    padding-inline-start: 18px;
+  }
+  li + li {
+    margin-top: 4px;
+  }
+  > :last-child {
+    margin-bottom: 0;
+  }
+  pre {
+    white-space: pre-wrap;
+  }
 }
 </style>

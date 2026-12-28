@@ -192,7 +192,7 @@ export const defaultInstanceInfo: IGlobalInstanceConfig = {
   // Old fields
   terminalOption: {
     haveColor: true,
-    pty: false,
+    pty: true,
     ptyWindowCol: 164,
     ptyWindowRow: 40
   },

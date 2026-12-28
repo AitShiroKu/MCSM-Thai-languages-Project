@@ -68,6 +68,7 @@ function getDefaultFrontendLayoutConfig(): IPageLayoutConfig[] {
         pageTitle: "MCSManager Panel",
         logoImage: "",
         backgroundImage: "",
+        pBgUrl: "",
         sidebarPosition: "right"
       }
     },
@@ -434,6 +435,28 @@ function getDefaultFrontendLayoutConfig(): IPageLayoutConfig[] {
       ]
     },
     {
+      page: "/audit",
+      items: [
+        {
+          id: getRandomId(),
+          meta: {},
+          type: "AuditLog",
+          title: t("TXT_CODE_ea1600d2"),
+          width: 12,
+          height: LayoutCardHeight.AUTO,
+          disableDelete: true
+        },
+        {
+          id: getRandomId(),
+          meta: {},
+          type: "EmptyCard",
+          title: "",
+          width: 12,
+          height: LayoutCardHeight.MINI
+        }
+      ]
+    },
+    {
       page: "/node",
       items: [
         {
@@ -488,40 +511,6 @@ function getDefaultFrontendLayoutConfig(): IPageLayoutConfig[] {
           width: 12,
           height: LayoutCardHeight.AUTO,
           disableDelete: true
-        },
-        {
-          id: getRandomId(),
-          meta: {},
-          type: "EmptyCard",
-          title: "",
-          width: 12,
-          height: LayoutCardHeight.MINI
-        }
-      ]
-    },
-    {
-      page: "/quickstart",
-      items: [
-        {
-          id: getRandomId(),
-          meta: {},
-          type: "QuickStartFlow",
-          title: t("TXT_CODE_9b99b72e"),
-          width: 8,
-          height: LayoutCardHeight.AUTO
-        }
-      ]
-    },
-    {
-      page: "/quickstart/minecraft",
-      items: [
-        {
-          id: getRandomId(),
-          meta: {},
-          type: "McPreset",
-          title: "",
-          width: 12,
-          height: LayoutCardHeight.AUTO
         },
         {
           id: getRandomId(),
@@ -603,20 +592,6 @@ function getDefaultFrontendLayoutConfig(): IPageLayoutConfig[] {
           title: t("TXT_CODE_ccb60658"),
           width: 4,
           height: LayoutCardHeight.AUTO,
-          disableDelete: true
-        }
-      ]
-    },
-    {
-      page: "/shop",
-      items: [
-        {
-          id: getRandomId(),
-          meta: {},
-          type: "ShelvesCard",
-          title: t("TXT_CODE_381f8f22"),
-          width: 12,
-          height: LayoutCardHeight.LARGE,
           disableDelete: true
         }
       ]

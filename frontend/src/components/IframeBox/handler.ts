@@ -5,7 +5,6 @@ import { setUserApiKey } from "@/services/apis/user";
 import { useAppConfigStore } from "@/stores/useAppConfigStore";
 import { useAppStateStore } from "@/stores/useAppStateStore";
 import { openIframeModal } from "../IframeModal/useIframeModal";
-import { openMarketDialog } from "../fc";
 
 export interface RemoteAppDaemon {
   nodeId: number;
@@ -59,14 +58,14 @@ export const iframeRouters: Record<string, IframeRouterHandler<any>> = {
     const { state: panelStatus } = useAppStateStore();
     const { isDarkTheme } = useAppConfigStore();
     try {
-      await autoOpenUserApiKey();
+      const { apiKey } = await autoOpenUserApiKey();
       const userInfo = await getUserInfo();
       const setting = await settingInfo().execute();
       return {
         isDarkMode: isDarkTheme.value,
         panelId: setting.value?.panelId || "",
         code: setting.value?.registerCode || "",
-        userInfo: JSON.parse(JSON.stringify(userInfo))
+        userInfo: { ...JSON.parse(JSON.stringify(userInfo)), apiKey }
       };
     } catch (err: any) {
       console.warn(`MainAppInfo error, we will use default config:`, err?.message);
@@ -85,9 +84,7 @@ export const iframeRouters: Record<string, IframeRouterHandler<any>> = {
     return true;
   },
   GetRemoteAppDaemons: async () => {
-    await autoOpenUserApiKey();
-    const { state } = useAppStateStore();
-    const apiKey = state.userInfo?.apiKey;
+    const { apiKey } = await autoOpenUserApiKey();
 
     const { refresh: fetchRemoteAppDaemons } = useRemoteNode();
     const daemonList = await fetchRemoteAppDaemons(true);
@@ -126,10 +123,5 @@ export const iframeRouters: Record<string, IframeRouterHandler<any>> = {
       }
     });
     return JSON.parse(JSON.stringify(res.value));
-  },
-  OpenMarketDialog: async (data: any) => {
-    const res = await openMarketDialog(data?.daemonId, data?.instanceId, data?.options);
-    if (!res) return res;
-    return JSON.parse(JSON.stringify(res));
   }
 };

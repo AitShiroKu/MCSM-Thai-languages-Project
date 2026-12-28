@@ -1,6 +1,5 @@
 import { t } from "@/lang/i18n";
 import {
-  deleteModApi,
   downloadModApi,
   getMcVersionsApi,
   getModVersionsApi,
@@ -9,7 +8,18 @@ import {
 import { ExclamationCircleOutlined } from "@ant-design/icons-vue";
 import { useLocalStorage } from "@vueuse/core";
 import { Button, message, Modal } from "ant-design-vue";
-import { computed, createVNode, ref, type Ref } from "vue";
+import { computed, createVNode, ref, watch, type Ref } from "vue";
+
+const MOD_LOADER_VALUES = ["forge", "fabric", "quilt", "neoforge"];
+const PLUGIN_LOADER_VALUES = [
+  "spigot",
+  "paper",
+  "purpur",
+  "folia",
+  "bungeecord",
+  "velocity",
+  "waterfall"
+];
 
 export function useModSearch(
   instanceId: string,
@@ -35,30 +45,54 @@ export function useModSearch(
 
   const mcVersions = ref<string[]>([]);
 
-  const loaderOptions = computed(() => [
-    {
-      label: t("TXT_CODE_LOADER"),
-      options: [
-        { label: t("TXT_CODE_c564f5bf"), value: "all" },
-        { label: "Forge", value: "forge" },
-        { label: "Fabric", value: "fabric" },
-        { label: "Quilt", value: "quilt" },
-        { label: "NeoForge", value: "neoforge" }
-      ]
-    },
-    {
-      label: t("TXT_CODE_SERVER_PLUGIN_PLATFORM"),
-      options: [
-        { label: "Spigot", value: "spigot" },
-        { label: "Paper", value: "paper" },
-        { label: "Purpur", value: "purpur" },
-        { label: "Folia", value: "folia" },
-        { label: "BungeeCord", value: "bungeecord" },
-        { label: "Velocity", value: "velocity" },
-        { label: "Waterfall", value: "waterfall" }
-      ]
+  const loaderOptions = computed(() => {
+    const type = searchFilters.value.type;
+    const groups: any[] = [];
+
+    if (type !== "plugin") {
+      groups.push({
+        label: t("TXT_CODE_LOADER"),
+        options: [
+          { label: t("TXT_CODE_c564f5bf"), value: "all" },
+          { label: "Forge", value: "forge" },
+          { label: "Fabric", value: "fabric" },
+          { label: "Quilt", value: "quilt" },
+          { label: "NeoForge", value: "neoforge" }
+        ]
+      });
     }
-  ]);
+
+    if (type !== "mod") {
+      groups.push({
+        label: t("TXT_CODE_SERVER_PLUGIN_PLATFORM"),
+        options: [
+          ...(type === "plugin" ? [{ label: t("TXT_CODE_c564f5bf"), value: "all" }] : []),
+          { label: "Spigot", value: "spigot" },
+          { label: "Paper", value: "paper" },
+          { label: "Purpur", value: "purpur" },
+          { label: "Folia", value: "folia" },
+          { label: "BungeeCord", value: "bungeecord" },
+          { label: "Velocity", value: "velocity" },
+          { label: "Waterfall", value: "waterfall" }
+        ]
+      });
+    }
+
+    return groups;
+  });
+
+  // Reset loader filter when it becomes incompatible with the newly selected type
+  watch(
+    () => searchFilters.value.type,
+    (type) => {
+      const loader = searchFilters.value.loader;
+      if (type === "mod" && PLUGIN_LOADER_VALUES.includes(loader)) {
+        searchFilters.value.loader = "all";
+      } else if (type === "plugin" && MOD_LOADER_VALUES.includes(loader)) {
+        searchFilters.value.loader = "all";
+      }
+    }
+  );
 
   const loadMcVersions = async () => {
     try {
@@ -97,6 +131,8 @@ export function useModSearch(
       const { execute } = searchModsApi();
       const res = await execute({
         params: {
+          uuid: instanceId,
+          daemonId: daemonId,
           query: searchFilters.value.query,
           source: searchFilters.value.source,
           version: searchFilters.value.version,
@@ -177,6 +213,8 @@ export function useModSearch(
       const { execute } = getModVersionsApi();
       const res = await execute({
         params: {
+          uuid: instanceId,
+          daemonId: daemonId,
           projectId: mod.project_id || mod.id,
           source: mod.source
         }
@@ -289,13 +327,21 @@ export function useModSearch(
       try {
         const mods = getMods();
         const currentProjectType = downloadData.projectType;
-        const existingMod = mods.find((m) => m.extraInfo?.project?.id === selectedMod.value?.id);
+        const existingMod = mods.find(
+          (m) =>
+            selectedMod.value?.id &&
+            m.extraInfo?.project?.id === selectedMod.value.id &&
+            (m.folder
+              ? m.folder === (currentProjectType === "plugin" ? "plugins" : "mods")
+              : m.type === currentProjectType)
+        );
 
         const { execute } = downloadModApi();
         await execute({
           data: {
             ...downloadData,
             projectType: currentProjectType,
+            oldFileName: existingMod?.path || existingMod?.file,
             extraInfo: {
               project: {
                 id: selectedMod.value?.id,
@@ -312,22 +358,6 @@ export function useModSearch(
           }
         });
 
-        // If download starts successfully and there's an existing mod, delete it
-        if (existingMod) {
-          try {
-            const { execute: deleteOldMod } = deleteModApi();
-            await deleteOldMod({
-              data: {
-                uuid: instanceId!,
-                daemonId: daemonId!,
-                fileName: existingMod.file
-              }
-            });
-          } catch (e) {
-            console.warn("Failed to delete old mod version:", e);
-          }
-        }
-
         const targetTab =
           currentProjectType === "plugin" ? t("TXT_CODE_PLUGIN_LIST") : t("TXT_CODE_MOD_LIST");
         message.success(`${t("TXT_CODE_38fb23a8")} -> ${targetTab}`);
@@ -338,8 +368,6 @@ export function useModSearch(
       }
     };
 
-    // Note: checkAndConfirm logic is handled in ModManager.vue
-    // We pass immediateFn back or handle it via a callback
     return { type: "download", name: file.filename, data: downloadData, immediateFn };
   };
 

@@ -13,6 +13,7 @@ export const modListApi = useDefineApi<
       page?: number;
       pageSize?: number;
       folder?: string;
+      search?: string;
     };
   },
   {
@@ -82,6 +83,8 @@ export const getModBatchInfoApi = useDefineApi<
 export const searchModsApi = useDefineApi<
   {
     params: {
+      daemonId: string;
+      uuid: string;
       query: string;
       source?: string;
       version?: string;
@@ -101,6 +104,8 @@ export const searchModsApi = useDefineApi<
 export const getModVersionsApi = useDefineApi<
   {
     params: {
+      daemonId: string;
+      uuid: string;
       projectId: string;
       source?: string;
     };
@@ -120,6 +125,7 @@ export const downloadModApi = useDefineApi<
       fileName: string;
       projectType?: string;
       fallbackUrl?: string;
+      oldFileName?: string;
     };
   },
   boolean

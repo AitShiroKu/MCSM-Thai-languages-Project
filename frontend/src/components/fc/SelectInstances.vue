@@ -3,7 +3,11 @@ import { router } from "@/config/router";
 import { useScreen } from "@/hooks/useScreen";
 import { t } from "@/lang/i18n";
 import { remoteInstances, remoteNodeList } from "@/services/apis";
-import { computeNodeName } from "@/tools/nodes";
+import {
+  computeNodeName,
+  resolveStoredRemoteNode,
+  SELECTED_REMOTE_STORAGE_KEY
+} from "@/tools/nodes";
 import { reportErrorMsg } from "@/tools/validator";
 import type { MountComponent, NodeStatus } from "@/types";
 import type { AntColumnsType, AntTableCell } from "@/types/ant";
@@ -57,10 +61,18 @@ const instancesList = computed(() => {
     newInstances.push({
       instanceUuid: instance.instanceUuid,
       daemonId: currentRemoteNode.value?.uuid ?? "",
-      nickname: instance.config.nickname,
-      status: instance.status,
       hostIp: `${currentRemoteNode.value?.ip}:${currentRemoteNode.value?.port}`,
-      config: instance.config
+      remarks: currentRemoteNode.value?.remarks,
+      status: instance.status,
+      nickname: instance.config.nickname,
+      ie: instance.config.ie,
+      oe: instance.config.oe,
+      endTime: instance.config.endTime,
+      lastDatetime: instance.config.lastDatetime,
+      stopCommand: instance.config.stopCommand,
+      processType: instance.config.processType,
+      docker: instance.config.docker,
+      info: instance.info
     });
   }
   return newInstances;
@@ -72,11 +84,10 @@ const initNodes = async () => {
   if (!nodes.value?.length) {
     return reportErrorMsg(t("TXT_CODE_e3d96a26"));
   }
-  if (localStorage.getItem("pageSelectedRemote")) {
-    currentRemoteNode.value = JSON.parse(localStorage.pageSelectedRemote);
-  } else {
-    currentRemoteNode.value = nodes.value[0];
-  }
+  currentRemoteNode.value = resolveStoredRemoteNode(
+    localStorage.getItem(SELECTED_REMOTE_STORAGE_KEY),
+    nodes.value ?? []
+  );
 };
 
 const initInstancesData = async () => {
@@ -130,7 +141,7 @@ const handleChangeNode = async (item: NodeStatus) => {
     operationForm.value.currentPage = 1;
     currentRemoteNode.value = item;
     await initInstancesData();
-    localStorage.setItem("pageSelectedRemote", JSON.stringify(item));
+    localStorage.setItem(SELECTED_REMOTE_STORAGE_KEY, JSON.stringify(item));
   } catch (err: any) {
     console.error(err.message);
   }
@@ -252,10 +263,7 @@ onMounted(async () => {
             >
               <template #bodyCell="{ column, record }: AntTableCell">
                 <template v-if="column.key === 'safe'">
-                  <span
-                    v-if="record?.config?.processType === 'docker'"
-                    style="color: var(--color-green-6)"
-                  >
+                  <span v-if="record?.processType === 'docker'" style="color: var(--color-green-6)">
                     {{ t("TXT_CODE_a3f13157") }}
                   </span>
                   <span v-else class="color-danger">{{ t("TXT_CODE_201bc643") }}</span>

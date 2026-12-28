@@ -25,7 +25,43 @@ export {
 
 export { arrayUnique } from "./array";
 
+export {
+  applyUpgradePackage,
+  compareVersions,
+  DEFAULT_UPDATE_SOURCE_URL,
+  downloadToFile,
+  extractArchive,
+  extractTarGz,
+  extractZip,
+  fetchJson,
+  fetchJsonFromSources,
+  isComparableVersion,
+  LEGACY_DEFAULT_UPDATE_SOURCE_URL,
+  migrateLegacyUpdateSourceUrl,
+  normalizeVersion
+} from "./upgrade";
+export type { FetchedJsonResult } from "./upgrade";
+
 export { removeTrail } from "./string_utils";
+
+export {
+  LOG_DIR_MODE,
+  LOG_FILE_MODE,
+  LOG_RETENTION_DAYS,
+  LogEventAppender,
+  LogRotationLayouts,
+  LogRotationWarn,
+  MAX_LOG_SIZE,
+  RotatingAppenderConfig,
+  archiveLogFile,
+  compressPlainArchives,
+  ensureLogDir,
+  formatLogTimestamp,
+  pruneOldLogs,
+  restrictPermission,
+  rotatingFileAppender,
+  runLogMaintenance
+} from "./log_rotation";
 
 export {
   normalizeDockerArchitecture,
